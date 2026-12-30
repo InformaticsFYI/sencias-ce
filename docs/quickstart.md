@@ -70,3 +70,80 @@ Initially A should report all three roles missing. After the update, historical
 lookup should return Amber at revision 1. Both orientation formats should agree
 on Gold at revision 2 with the same ID, Pine, and a missing organization. B
 should retain its distinct store ID and only Blue, Elm and North at revision 1.
+
+## Read and edit memories offline
+
+With a candidate debug binary, try `sencias --store FILE memory export-markdown DIR`.
+Choose a **new directory** inside an existing private folder. The command refuses
+existing destinations, including empty directories and symlinks. Keep the whole
+folder together when moving it. Open `index.md` in a Markdown reader or search
+the UTF-8 files with a text editor. Each note uses its stable memory ID as its
+filename. The front matter includes the original source and any project or
+principal scope. The body displays the stored text literally. Relationship
+links point only to other exported notes.
+
+The selected store defines the owner boundary. All descriptive scopes in that
+store are included. Inaccessible records are absent even from counts. In
+`manifest.json`, `total` counts visible current memories, `exported` counts
+the entries in `files`, and `skipped` counts protected memories without naming
+them. On error, a new folder may be incomplete. Only use an export after a
+successful exit with a manifest.
+
+This is a reading copy. It omits identity statements, private extension
+metadata and other record fields needed for restoration. Keep your own backups.
+Offline edits stay in the copy. Export again to a fresh directory and compare
+matching filenames manually. There is no import or synchronization.
+
+### Two disposable stores and an offline edit
+
+Run from the checkout with Python 3. The script leaves both copies in a
+temporary folder for inspection.
+
+```sh
+python3 - <<'PY'
+import json, subprocess, tempfile
+from pathlib import Path
+
+root = Path(tempfile.mkdtemp())
+def call(store, *args):
+    output = subprocess.check_output(
+        ["target/debug/sencias", "--store", root / store, "--json", *args])
+    return json.loads(output)
+
+def add(store, text, ref, protected=False):
+    data = {"type": "decision", "text": text, "protected": protected,
+            "source": {"kind": "note", "ref": ref}}
+    return call(store, "memory", "add", json.dumps(data))["record"]["id"]
+
+def export(store, folder):
+    dest = root / folder
+    result = call(store, "memory", "export-markdown", dest)
+    manifest = json.loads((dest / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["store_id"] == result["store_id"] == stores[store]
+    assert manifest["total"] == call(store, "memory", "list")["count"]
+    assert manifest["total"] == manifest["exported"] + manifest["skipped"]
+    assert manifest["exported"] == len(manifest["files"]) == 1
+    return dest / manifest["files"][0]["path"]
+
+stores = {s: call(s, "init")["store_id"] for s in ("a.db", "b.db")}
+assert stores["a.db"] != stores["b.db"]
+mid = add("a.db", "Orchard uses CSV for the old reader.", "design-1")
+add("a.db", "Quartz", "sealed", True)
+add("b.db", "Harbor uses XML.", "design-2")
+first = export("a.db", "orchard")
+other = export("b.db", "harbor")
+assert "Orchard" in first.read_text(encoding="utf-8")
+assert "Harbor" in other.read_text(encoding="utf-8")
+assert not (other.parent / first.name).exists()
+
+with first.open("a", encoding="utf-8") as note:
+    note.write("\nOffline comment\n")
+call("a.db", "memory", "update", mid, '{"text":"Orchard uses JSON for nested fields."}')
+second = export("a.db", "orchard-new")
+assert first.name == second.name
+assert "Offline comment" in first.read_text(encoding="utf-8")
+current = second.read_text(encoding="utf-8")
+assert "nested fields" in current and "design-1" in current and "Offline comment" not in current
+print("Open the index.md files under", root)
+PY
+```

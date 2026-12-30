@@ -1,5 +1,6 @@
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -209,6 +210,34 @@ fn restrictions_precede_protection_order_and_limits() {
     }
     store.ok(&["update", &ids[2], r#"{"text":"Kite chose Cedar"}"#]);
     assert_eq!(store.ok(&["list"])["records"][0]["id"], ids[2]);
+
+    let locked = store.ok(&[
+        "add",
+        r#"{"type":"note","text":"Quartz","protected":true,
+            "source":{"kind":"note","ref":"sealed"}}"#,
+    ]);
+    let protected = locked["record"]["id"].as_str().unwrap();
+    let linked = json!({
+        "type":"note", "text":"Follow up", "source":{"kind":"note","ref":"review"},
+        "relationships":[{"kind":"private","id":protected},{"kind":"unknown","id":hidden},
+                         {"kind":"see","id":ids[1]}]
+    });
+    store.ok(&["add", &linked.to_string()]);
+    let out = dir.path().join("notes");
+    let report = store.ok(&["export-markdown", out.to_str().unwrap()]);
+    assert_eq!(report["total"], 4);
+    assert_eq!(report["exported"], 3);
+    assert_eq!(report["skipped"], 1);
+    let mut all = report.to_string();
+    for entry in fs::read_dir(out).unwrap() {
+        let path = entry.unwrap().path();
+        all.push_str(path.file_name().unwrap().to_str().unwrap());
+        all.push_str(&fs::read_to_string(path).unwrap());
+    }
+    assert!(all.contains(&format!("see: [{}]({}.md)", ids[1], ids[1])));
+    for secret in [protected, hidden, "Quartz", "sealed", "private", "unknown"] {
+        assert!(!all.contains(secret));
+    }
 }
 
 #[test]
@@ -253,4 +282,83 @@ fn invalid_inputs_do_not_change_records() {
         store.error(&["list", "--limit", limit]);
     }
     assert_eq!(store.ok(&["get", id])["record"], added["record"]);
+}
+
+#[test]
+fn markdown_covers_every_page_and_preserves_offline_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(&dir.path().join("a"));
+    let other = Store::new(&dir.path().join("b"));
+    other.ok(&["add", DECISION]);
+    let mut ids = Vec::new();
+    for _ in 0..21 {
+        let added = store.ok(&[
+            "add",
+            r#"{"type":"note","text":"../../雪 [same](outside)\nSecond line",
+                "source":{"kind":"note","ref":"draft\n---","author":"Été"}}"#,
+        ]);
+        ids.push(added["record"]["id"].as_str().unwrap().to_owned());
+    }
+    let out = dir.path().join("first");
+    let args = ["export-markdown", out.to_str().unwrap()];
+    let report = store.ok(&args);
+    let bytes = fs::read(out.join("manifest.json")).unwrap();
+    let manifest: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(manifest["store_id"], store.id);
+    assert_eq!(manifest["total"], ids.len());
+    assert_eq!(manifest["exported"], report["exported"]);
+    assert_eq!(manifest["skipped"], 0);
+    let files = manifest["files"].as_array().unwrap();
+    assert_eq!(files.len(), ids.len());
+    let index = fs::read_to_string(out.join("index.md")).unwrap();
+    assert!(!index.contains("](outside)"));
+    ids.sort();
+    for (id, file) in ids.iter().zip(files) {
+        let name = format!("{id}.md");
+        assert_eq!(file, &json!({"id": id, "revision": 1, "path": name}));
+        assert!(index.contains(&format!("]({name})")));
+        let note = fs::read_to_string(out.join(name)).unwrap();
+        assert!(note.contains("    ../../雪 [same](outside)\n    Second line"));
+        assert!(note.contains("[All memories](index.md)"));
+        let source = note
+            .lines()
+            .find_map(|s| s.strip_prefix("source: "))
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(source).unwrap(),
+            json!({"kind":"note","ref":"draft\n---","author":"Été"})
+        );
+    }
+
+    let name = format!("{}.md", ids[0]);
+    fs::write(out.join(&name), "My edit").unwrap();
+    store.error(&args);
+    let next = dir.path().join("second");
+    store.ok(&["update", &ids[0], r#"{"text":"New title"}"#]);
+    store.ok(&["export-markdown", next.to_str().unwrap()]);
+    let revised = fs::read_to_string(next.join(&name)).unwrap();
+    assert!(revised.contains("revision: 2") && revised.contains("New title"));
+    assert_eq!(fs::read_to_string(out.join(name)).unwrap(), "My edit");
+    #[cfg(unix)]
+    {
+        let link = dir.path().join("link");
+        let target = dir.path().join("elsewhere");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        store.error(&["export-markdown", &format!("{}/", link.display())]);
+        assert!(!target.exists());
+    }
+}
+
+#[test]
+fn malformed_stored_id_fails_before_publishing() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(&dir.path().join("a"));
+    store.ok(&["add", DECISION]);
+    Connection::open(&store.path)
+        .unwrap()
+        .execute("UPDATE sencias_memory SET nonce = '/../../escape'", [])
+        .unwrap();
+    let out = dir.path().join("notes");
+    store.error(&["export-markdown", out.to_str().unwrap()]);
+    assert!(!out.exists());
 }

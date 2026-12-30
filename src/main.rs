@@ -66,6 +66,8 @@ enum Memory {
     Update { id: String, patch: String },
     /// Delete an unprotected record
     Remove { id: String },
+    /// Export visible, unprotected memories to a new Markdown directory
+    ExportMarkdown { directory: PathBuf },
 }
 
 fn show_memory(path: &Path, action: Memory, json: bool) -> Result<(), Box<dyn std::error::Error>> {
@@ -85,6 +87,10 @@ fn show_memory(path: &Path, action: Memory, json: bool) -> Result<(), Box<dyn st
             memory::write(path, Change::Update(&id, &patch))?,
         ),
         Memory::Remove { id } => ("memory remove", memory::write(path, Change::Remove(&id))?),
+        Memory::ExportMarkdown { directory } => (
+            "memory export-markdown",
+            memory::export_markdown(path, &directory)?,
+        ),
     };
     result["command"] = command.into();
     result["store_id"] = store.id.into();
