@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
 
 pub mod identity;
+pub mod memory;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const VERSION: i64 = 1;
