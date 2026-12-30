@@ -3,6 +3,8 @@ use std::fs::DirBuilder;
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
 
+pub mod identity;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const VERSION: i64 = 1;
 const APPLICATION_ID: i64 = 0x53454e43; // SENC
@@ -69,6 +71,12 @@ pub fn doctor(path: &Path) -> Result<Store> {
 }
 
 fn inspect(path: &Path, check: &str) -> Result<Store> {
+    let mut db = open_store(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let tx = db.transaction()?;
+    validate(&tx, check)
+}
+
+fn open_store(path: &Path, flags: OpenFlags) -> Result<Connection> {
     match path.metadata() {
         Ok(meta) if !meta.is_file() => return Err("expected a regular store file".into()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
@@ -77,8 +85,10 @@ fn inspect(path: &Path, check: &str) -> Result<Store> {
         Err(err) => return Err(err.into()),
         Ok(_) => {}
     }
-    let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let tx = db.transaction()?;
+    Ok(Connection::open_with_flags(path, flags)?)
+}
+
+fn validate(tx: &rusqlite::Transaction<'_>, check: &str) -> Result<Store> {
     let app: i64 = tx.query_row("PRAGMA application_id", [], |row| row.get(0))?;
     if app != APPLICATION_ID {
         return Err("not a Sencias store".into());
