@@ -1,6 +1,6 @@
 # One local store per session
 
-Sencias CE starts with a single Rust package. The CLI selects a store and presents results. Library code owns the database and checks it before use. A future stdio MCP adapter will call the same operations. The memory service needs no listener, account or model credentials.
+Sencias CE starts with a single Rust package. The CLI selects a store and presents results. Library code owns the database and checks it before use. The [stdio MCP adapter](docs/mcp.md) shares the CLI's transaction logic. The memory service needs no listener, account or model credentials.
 
 ## Who selects the store?
 

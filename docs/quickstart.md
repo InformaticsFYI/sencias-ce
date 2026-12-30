@@ -14,6 +14,8 @@ The first command after the build creates `~/.sencias/store.sqlite3` if absent. 
 
 For a separate store, pass `--store ./demo.db` on every invocation. Only `init` creates it. If `doctor` reports an error, check the selected path and preserve the file before attempting recovery. It does not repair the file.
 
+For a local MCP client, see [Recover a decision over MCP](mcp.md).
+
 ## Orient a new session offline
 
 Run `sencias --store FILE orient` at session start. The agent describes who is
