@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Check out the public PR merge commit
         run: |
-          git init -q
+          git init -q --object-format=sha256
           git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
 
@@ -29,3 +29,33 @@ jobs:
       - run: cargo +stable build --locked
       - run: cargo +stable test --locked
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
+
+  policy:
+    name: Dependency and secret checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the public PR merge commit
+        run: |
+          git init -q --object-format=sha256
+          git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+
+      - name: Verify and unpack scanners
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          deny=cargo-deny-0.22.3-x86_64-unknown-linux-musl
+          leaks=gitleaks_8.30.1_linux_x64.tar.gz
+          curl -fsSL -o "$deny.tar.gz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/$deny.tar.gz"
+          curl -fsSL -o "$leaks" "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/$leaks"
+          echo "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  $deny.tar.gz" | sha256sum --check
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $leaks" | sha256sum --check
+          tar -xzf "$deny.tar.gz" --strip-components=1 "$deny/cargo-deny"
+          tar -xzf "$leaks" gitleaks
+
+      - name: Scan the merge tree for secrets
+        run: '"$RUNNER_TEMP/gitleaks" dir --redact=100 .'
+
+      - name: Check locked dependencies for advisories and licenses
+        run: '"$RUNNER_TEMP/cargo-deny" --locked check advisories licenses'
