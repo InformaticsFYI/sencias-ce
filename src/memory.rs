@@ -3,7 +3,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, TransactionBehavio
 use serde_json::{Value, json};
 use std::path::Path;
 
-mod input;
+pub(crate) mod input;
 
 const ABSENT: &str = "memory not found";
 const TOKENIZER: &str = "unicode61 remove_diacritics 2";
@@ -94,8 +94,11 @@ pub fn get(path: &Path, id: &str) -> Result<(Store, Value)> {
     let mut db = open_store(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let tx = db.transaction()?;
     let store = validate(&tx, "PRAGMA quick_check(1)")?;
-    let item = current(&tx, id)?;
-    Ok((store, json!({"record": item.result()})))
+    Ok((store, get_in(&tx, id)?))
+}
+
+pub(crate) fn get_in(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Value> {
+    Ok(json!({"record": current(tx, id)?.result()}))
 }
 
 fn editable(db: &Connection, id: &str) -> Result<Memory> {
@@ -135,11 +138,17 @@ pub fn write(path: &Path, change: Change<'_>) -> Result<(Store, Value)> {
     let mut db = open_store(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let store = validate(&tx, "PRAGMA quick_check(1)")?;
+    let saved = write_in(&tx, change)?;
+    tx.commit()?;
+    Ok((store, saved))
+}
+
+pub(crate) fn write_in(tx: &rusqlite::Transaction<'_>, change: Change<'_>) -> Result<Value> {
     let saved = match change {
         Change::Add(raw) => {
             let fields = input::record(raw)?;
-            if !installed(&tx)? {
-                install(&tx)?;
+            if !installed(tx)? {
+                install(tx)?;
             }
             tx.query_row(
                 &format!(
@@ -152,16 +161,15 @@ pub fn write(path: &Path, change: Change<'_>) -> Result<(Store, Value)> {
             )?
         }
         Change::Remove(id) => {
-            let item = editable(&tx, id)?;
-            unindex(&tx, item.seq)?;
+            let item = editable(tx, id)?;
+            unindex(tx, item.seq)?;
             tx.execute("DELETE FROM sencias_memory WHERE seq = ?1", [item.seq])?;
-            tx.commit()?;
-            return Ok((store, json!({"id": id})));
+            return Ok(json!({"id": id}));
         }
         Change::Update(id, raw) => {
-            let mut item = editable(&tx, id)?;
+            let mut item = editable(tx, id)?;
             input::apply(&mut item.fields, raw)?;
-            unindex(&tx, item.seq)?;
+            unindex(tx, item.seq)?;
             tx.query_row(
                 &format!(
                     "UPDATE sencias_memory SET revision = revision + 1,
@@ -174,9 +182,8 @@ pub fn write(path: &Path, change: Change<'_>) -> Result<(Store, Value)> {
         }
     }
     .ok_or("invalid saved memory")?;
-    index(&tx, &saved)?;
-    tx.commit()?;
-    Ok((store, json!({"record": saved.result()})))
+    index(tx, &saved)?;
+    Ok(json!({"record": saved.result()}))
 }
 
 // Tokenize with the same SQLite engine as the index. Only quoted, individual
@@ -208,16 +215,24 @@ fn literal_query(db: &Connection, query: &str) -> Result<(String, String)> {
 }
 
 pub fn list(path: &Path, query: Option<&str>, limit: usize) -> Result<(Store, Value)> {
-    if !(1..=100).contains(&limit) {
-        return Err("expected limit from 1 to 100".into());
-    }
     let mut db = open_store(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let tx = db.transaction()?;
     let store = validate(&tx, "PRAGMA quick_check(1)")?;
-    let search = query.map(|q| literal_query(&tx, q)).transpose()?;
+    Ok((store, list_in(&tx, query, limit)?))
+}
+
+pub(crate) fn list_in(
+    tx: &rusqlite::Transaction<'_>,
+    query: Option<&str>,
+    limit: usize,
+) -> Result<Value> {
+    if !(1..=100).contains(&limit) {
+        return Err("expected limit from 1 to 100".into());
+    }
+    let search = query.map(|q| literal_query(tx, q)).transpose()?;
     let mut records = Vec::new();
     let mut has_more = false;
-    if installed(&tx)? {
+    if installed(tx)? {
         let mut statement;
         let mut rows = if let Some((tag, terms)) = search {
             statement = tx.prepare(&format!(
@@ -244,8 +259,5 @@ pub fn list(path: &Path, query: Option<&str>, limit: usize) -> Result<(Store, Va
             records.push(item.result());
         }
     }
-    Ok((
-        store,
-        json!({"count": records.len(), "has_more": has_more, "records": records}),
-    ))
+    Ok(json!({"count": records.len(), "has_more": has_more, "records": records}))
 }
