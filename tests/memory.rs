@@ -167,6 +167,14 @@ fn literal_tokens_and_whole_tags_are_separate() {
     store.hits("ice blue", &[]);
     store.hits("oak", &[]);
     store.hits("Birch", &[id]);
+
+    let prefix = "a".repeat(32768);
+    let patch = json!({"text": format!("{prefix}x")});
+    store.ok(&["update", id, &patch.to_string()]);
+    store.hits(&prefix[..32767], &[]);
+    store.error(&["search", &prefix]);
+    store.error(&["search", &format!("{prefix}y")]);
+    store.error(&["search", &"雪".repeat(10923)]);
 }
 
 #[test]

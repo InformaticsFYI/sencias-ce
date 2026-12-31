@@ -102,7 +102,11 @@ cannot be enforced. An inaccessible ID looks absent.
   (ASCII case-insensitive) OR require every literal query token in current
   text (SQLite FTS5 `unicode61 remove_diacritics 2`, no stemming,
   prefix or operator interpretation).
-  Reject tokenless queries. Terms split across tags and text do not qualify.
+  Reject tokenless queries and any query containing a normalized token of
+  32,768 UTF-8 bytes or more, including for tag searches. FTS5 truncates
+  indexed tokens at that boundary, so even an exact-length token could
+  match a longer word. This limit applies per token, not to stored text.
+  Terms split across tags and text do not qualify.
   Deduplicate by ID. Reject empty queries. Do not search history or metadata.
 
 Commit each mutation and both search updates atomically. Failure leaves the

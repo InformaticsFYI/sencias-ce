@@ -188,6 +188,16 @@ fn literal_query(db: &Connection, query: &str) -> Result<(String, String)> {
          CREATE VIRTUAL TABLE temp.tokens USING fts5vocab(terms, 'row');"
     ))?;
     db.execute("INSERT INTO temp.terms(text) VALUES (?1)", [query])?;
+    // FTS5 truncates indexed tokens at 32 KiB. Even an exact-length query
+    // could match the truncated prefix of a longer token already on disk.
+    let ambiguous: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM temp.tokens WHERE length(CAST(term AS BLOB)) >= 32768)",
+        [],
+        |row| row.get(0),
+    )?;
+    if ambiguous {
+        return Err("normalized search tokens must be under 32768 UTF-8 bytes".into());
+    }
     let expression: Option<String> = db.query_row(
         r#"SELECT group_concat('"' || term || '"', ' AND ') FROM temp.tokens"#,
         [],
