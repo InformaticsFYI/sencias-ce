@@ -46,8 +46,13 @@ linked from the README, the docs tree and PREVIEW.txt with revision and target.
 THIRD-PARTY.txt lists the native target's locked Cargo dependencies, including
 build tools, with their MIT or Zlib texts and applicable Unicode terms.
 Review changes to license expressions and filenames when updating dependencies.
-This inventory is not distribution clearance. Check bundled SQLite, toolchain
-components and any additional attribution requirements before distribution.
+Use a native toolchain with `bin/rustc` and `share/doc/rust/COPYRIGHT-library.html`
+in its sysroot and no compiler wrappers or overrides. Packaging copies the
+notices and records the compiler in RUSTC.txt. SQLITE.txt identifies the bundled
+SQLite core separately from its Rust bindings. On upgrades, review the
+amalgamation in libsqlite3-sys and update the expected source ID and version;
+packaging stops if that ID is absent from the executable. These checks do
+not establish distribution clearance. Review the final binary and notices.
 The commit identifies the source. Compiler, SDK and system library versions
 can still vary.
 

@@ -29,6 +29,13 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 
 mkdir "$work/source"
+sysroot=$(rustc --print sysroot)
+export RUSTC="$sysroot/bin/rustc"
+notices="$sysroot/share/doc/rust/COPYRIGHT-library.html"
+if [[ ! -f "$notices" || -L "$notices" || ! -s "$notices" ]]; then
+    echo 'Missing Rust standard library notices; check the native toolchain.' >&2
+    exit 1
+fi
 git archive "$commit" | tar -xf - -C "$work/source"
 cd "$work/source"
 cargo build --release --locked --offline --bin sencias --target "$target" --target-dir "$work/build"
@@ -40,6 +47,18 @@ name="sencias-${BASH_REMATCH[1]}-$target-$commit-unsigned-internal"
 mkdir "$work/$name"
 cp "$bin" LICENSE README.md ROADMAP.md CHANGELOG.md CONTRIBUTING.md GOVERNANCE.md SECURITY.md deny.toml "$work/$name/"
 cp -R docs "$work/$name/"
+cp "$notices" "$work/$name/"
+"$RUSTC" -Vv > "$work/$name/RUSTC.txt"
+python3 -I - "$bin" > "$work/$name/SQLITE.txt" <<'PY'
+import sys
+from pathlib import Path
+
+source = '2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76'
+if source.encode() not in Path(sys.argv[1]).read_bytes():
+    sys.exit('Review bundled SQLite source before packaging')
+print('SQLite 3.54.1 (public domain): https://sqlite.org/copyright.html')
+print('SQLite source ID:', source)
+PY
 cargo metadata --format-version 1 --locked --offline --filter-platform "$target" |
     python3 -I scripts/notices.py > "$work/$name/THIRD-PARTY.txt"
 cd "$work"
