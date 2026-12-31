@@ -5,6 +5,20 @@ release profile for optimization. It provides no publisher signature,
 notarization or publication step. A macOS linker may add an ad hoc signature.
 That does not establish a publisher identity.
 
+## Before running a preview
+
+v0.1.0 is the version in `Cargo.toml`. It does not indicate a published
+release. The internal build is unsigned and has not been notarized by Apple.
+macOS may warn that it cannot verify the developer or check the executable
+for malicious software, or it may block launch. Stop if you see a warning.
+Do not override Gatekeeper, remove quarantine or disable security checks.
+
+As an alternative, review the source at a trusted revision and follow the
+[local build prerequisites](quickstart.md). With locked dependencies cached,
+run `cargo build --locked --offline --bin sencias` from the checkout and
+use `target/debug/sencias --help`. If the source itself is in doubt, stop
+until you have a known-good revision.
+
 ## Build locally
 
 Use a clean checkout of the reviewed commit. Compare the full HEAD ID with the
@@ -43,6 +57,31 @@ copy both files to a scratch directory, append a byte to the archive copy
 and repeat the checksum check there. Require a mismatch and a nonzero exit.
 Never execute the modified copy. A matching adjacent checksum detects
 corruption but cannot authenticate the publisher.
+
+## Withdraw a faulty preview
+
+1. If a checksum fails, the build identity is wrong or a defect puts data
+   at risk, stop using the build and pause affected clients. Record the
+   version, full commit, target, archive name and expected and observed
+   SHA-256 digests. Keep suspect files isolated.
+2. Maintainers should mark the build withdrawn wherever it was offered,
+   disable access to the affected archive and checksum, and notify recipients
+   which build to stop using and how to recover. Keep the notice visible.
+   For suspected vulnerabilities, withhold technical details and follow
+   the [security policy](../SECURITY.md) in the source checkout.
+3. Use a known-good, schema-compatible build from reviewed source. Preserve
+   the original store and any SQLite journals, WAL and shared memory files
+   together. If data may be damaged,
+   [restore a trusted standalone backup](quickstart.md#move-or-recover-a-store)
+   to a fresh explicit `--store` path without running `init`. Run `doctor`,
+   which checks integrity without repairing the store. Compare the store
+   ID and sample records before reconnecting clients to the verified copy.
+   A binary rollback cannot undo writes. Markdown cannot
+   restore a store, and changes after the snapshot may be missing.
+4. Never silently replace an archive or checksum or move a tag. Give a
+   corrected build a new version and immutable artifact names, rerun the
+   checks and link the new identifiers and checksums from the withdrawal
+   notice. Keep internal builds private.
 
 ## Coverage and distribution gates
 
