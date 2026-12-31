@@ -1,9 +1,31 @@
 # sencias-ce
 
 **Unreleased preview.** Sencias CE is a Rust CLI that stores agent memory
-in local SQLite files. Start with the [offline walkthrough](docs/first-run.md).
+in local SQLite files. From source, start with the [offline walkthrough](docs/first-run.md).
 It uses synthetic data to revise a decision, find it after a process restart,
 check a second store and restore a backup. It uses no live model.
+
+## Using the internal archive instead?
+
+**Unsigned, not notarized. Do not distribute.** Follow the [verification steps](docs/packaging.md#check-an-internal-build)
+before extraction. Stop on any OS warning. From the extracted directory,
+try this synthetic example without Rust:
+
+```sh
+(
+  set -e
+  dir=$(mktemp -d ./demo.XXXXXX)
+  db="$dir/store.db"
+  ./sencias --store "$db" init
+  ./sencias --store "$db" doctor
+  ./sencias --store "$db" memory add '{"type":"decision","text":"Kite chose rail to avoid fog.","source":{"kind":"note","ref":"kite-7"}}'
+  ./sencias --store "$db" memory search Kite --json
+)
+```
+
+The last command starts a new process. Expect one result with the same ID,
+reason and `kite-7` source. The private demo directory stays beside the binary.
+This checks CLI recall, not [MCP client continuity](docs/mcp.md).
 
 ## What you can do in this checkout
 
