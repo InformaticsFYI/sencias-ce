@@ -40,6 +40,8 @@ name="sencias-${BASH_REMATCH[1]}-$target-$commit-unsigned-internal"
 mkdir "$work/$name"
 cp "$bin" LICENSE README.md ROADMAP.md CHANGELOG.md CONTRIBUTING.md GOVERNANCE.md SECURITY.md deny.toml "$work/$name/"
 cp -R docs "$work/$name/"
+cargo metadata --format-version 1 --locked --offline --filter-platform "$target" |
+    python3 -I scripts/notices.py > "$work/$name/THIRD-PARTY.txt"
 cd "$work"
 printf 'Unsigned internal preview only. Do not distribute.\nCommit: %s\nTarget: %s\n' \
     "$commit" "$target" > "$name/PREVIEW.txt"
