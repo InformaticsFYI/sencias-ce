@@ -4,6 +4,9 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 pub(crate) mod input;
+mod markdown;
+
+pub use markdown::export_markdown;
 
 const ABSENT: &str = "memory not found";
 const TOKENIZER: &str = "unicode61 remove_diacritics 2";
