@@ -100,9 +100,16 @@ Translation or emulation does not prove native coverage. Minimum macOS and
 glibc versions remain unverified. Cross builds, musl and universal binaries
 are outside this script.
 
-Keep distribution blocked until maintainers approve the source, target
-coverage, license review, signing identities and credential handling.
-A separate release process must satisfy these checks before publication.
+Keep internal builds private. For the unsigned, unnotarized v0.1.0 preview,
+require source and license review, protected release jobs, final archive
+SHA-256 checks and rejection of modified copies. Verify `init`, `doctor` and
+MCP recall without Rust on a clean host for each advertised target. Require
+explicit maintainer approval of the exact final bytes before publication.
+
+### Future signed releases only (#26)
+
+Publisher signing and notarization are deferred beyond v0.1.0. For a signed
+release, approve signing identities and credential handling first.
 
 - On macOS, sign the executable with the approved Developer ID Application
   identity, hardened runtime and secure timestamp. Verify the signature and
