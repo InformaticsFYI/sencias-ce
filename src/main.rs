@@ -26,6 +26,10 @@ enum Command {
     Status,
     /// Run a full SQLite integrity check
     Doctor,
+    /// Snapshot the selected store to a new file
+    Backup { destination: PathBuf },
+    /// Restore a standalone backup to a new, explicitly selected --store FILE
+    Restore { backup: PathBuf },
     /// Manage stored identity statements
     #[command(subcommand)]
     Identity(Identity),
@@ -198,7 +202,10 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("select only one --store".into());
     }
-    let path = sencias::store_path(cli.store)?;
+    if matches!(cli.command, Command::Restore { .. }) && cli.store.is_none() {
+        return Err("restore requires an explicit --store destination".into());
+    }
+    let mut path = sencias::store_path(cli.store)?;
     let (command, result) = match cli.command {
         Command::Mcp {
             allow_memory_writes,
@@ -207,6 +214,12 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         Command::Init => ("init", sencias::init(&path)),
         Command::Status => ("status", sencias::status(&path)),
         Command::Doctor => ("doctor", sencias::doctor(&path)),
+        Command::Backup { destination } => {
+            let source = path;
+            path = std::path::absolute(destination)?;
+            ("backup", sencias::snapshot(&source, &path))
+        }
+        Command::Restore { backup } => ("restore", sencias::restore(&backup, &path)),
         Command::Identity(action) => return show_identity(&path, Some(action), cli.json),
         Command::Memory(action) => return show_memory(&path, action, cli.json),
         Command::Orient => return show_identity(&path, None, cli.json),

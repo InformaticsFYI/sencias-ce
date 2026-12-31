@@ -52,6 +52,18 @@ pub enum Change<'a> {
     Update { id: &'a str },
 }
 
+pub(super) fn install(db: &rusqlite::Connection) -> rusqlite::Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS sencias_identity (
+            id TEXT NOT NULL,
+            revision INTEGER NOT NULL CHECK (revision > 0),
+            role TEXT NOT NULL CHECK (role IN ('agent', 'principal', 'organization')),
+            text TEXT NOT NULL CHECK (length(CAST(text AS BLOB)) BETWEEN 1 AND 1024),
+            PRIMARY KEY (id, revision)
+         ) STRICT;",
+    )
+}
+
 pub fn write(path: &Path, change: Change<'_>, text: &str) -> Result<(Store, Statement)> {
     let mut db = open_store(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -93,15 +105,7 @@ fn write_in(tx: &rusqlite::Transaction<'_>, change: Change<'_>, text: &str) -> R
             .ok_or("identity statement not found")?
         }
         Change::Add { role } => {
-            tx.execute_batch(
-                "CREATE TABLE IF NOT EXISTS sencias_identity (
-                    id TEXT NOT NULL,
-                    revision INTEGER NOT NULL CHECK (revision > 0),
-                    role TEXT NOT NULL CHECK (role IN ('agent', 'principal', 'organization')),
-                    text TEXT NOT NULL CHECK (length(CAST(text AS BLOB)) BETWEEN 1 AND 1024),
-                    PRIMARY KEY (id, revision)
-                 ) STRICT;",
-            )?;
+            install(tx)?;
             tx.query_row(
                 "INSERT INTO sencias_identity (id, revision, role, text)
                  VALUES (lower(hex(randomblob(16))), 1, ?1, ?2)
