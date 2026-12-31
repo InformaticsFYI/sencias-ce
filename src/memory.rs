@@ -20,7 +20,7 @@ fn installed(db: &Connection) -> rusqlite::Result<bool> {
     )
 }
 
-fn install(db: &Connection) -> rusqlite::Result<()> {
+pub(super) fn install(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch(&format!(
         "CREATE TABLE sencias_memory (
             seq INTEGER PRIMARY KEY AUTOINCREMENT,

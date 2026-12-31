@@ -53,7 +53,16 @@ fn incompatible_files_survive_every_command() {
     let home = tempfile::tempdir().unwrap();
     let original = home.path().join(".sencias/store.sqlite3");
     sencias::init(&original).unwrap();
-    for case in ["empty", "foreign", "corrupt", "interrupted", "newer"] {
+    let working = fs::read(&original).unwrap();
+    let fresh = home.path().join("fresh.db");
+    for case in [
+        "empty",
+        "foreign",
+        "corrupt",
+        "truncated",
+        "interrupted",
+        "newer",
+    ] {
         let selected = home.path().join(case);
         match case {
             "empty" => fs::write(&selected, []).unwrap(),
@@ -62,6 +71,7 @@ fn incompatible_files_survive_every_command() {
                 .execute_batch("CREATE TABLE other(x)")
                 .unwrap(),
             "corrupt" => fs::write(&selected, b"damaged").unwrap(),
+            "truncated" => fs::write(&selected, &working[..working.len() / 2]).unwrap(),
             _ => {
                 fs::copy(&original, &selected).unwrap();
                 let version = if case == "newer" { 2 } else { 0 };
@@ -76,6 +86,7 @@ fn incompatible_files_survive_every_command() {
             &["init"][..],
             &["status"],
             &["doctor"],
+            &["backup", fresh.to_str().unwrap()],
             &["orient"],
             &["identity", "add", "agent", "Synthetic agent"],
         ] {
@@ -91,6 +102,67 @@ fn incompatible_files_survive_every_command() {
             assert!(out.stdout.is_empty() && !out.stderr.is_empty());
             assert_eq!(fs::read(&selected).unwrap(), before);
         }
+        let out = invoke(&fresh, &["restore", selected.to_str().unwrap(), "--json"]);
+        assert!(!out.status.success() && out.stdout.is_empty());
+        let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(error["ok"], false);
+        assert!(!fresh.exists());
+        assert_eq!(fs::read(&selected).unwrap(), before);
+        assert_eq!(fs::read(&original).unwrap(), working);
+    }
+
+    for table in [
+        "Sencias_Memory",
+        "sencias_memory_order",
+        "sencias_text_data",
+    ] {
+        let mixed = home.path().join(table);
+        read_json(&mixed, &["init"]);
+        Connection::open(&mixed)
+            .unwrap()
+            .execute_batch(&format!("CREATE TABLE {table} AS SELECT 1 AS seq"))
+            .unwrap();
+        assert!(
+            !invoke(&fresh, &["restore", mixed.to_str().unwrap()])
+                .status
+                .success()
+        );
+        assert!(!fresh.exists());
+    }
+
+    let populated = home.path().join("memory-only.db");
+    read_json(&populated, &["init"]);
+    let note = r#"{"type":"note","text":"Cedar","tags":["cedar"],
+        "source":{"kind":"note","ref":"design-1"}}"#;
+    read_json(&populated, &["memory", "add", note]);
+    for (case, damage) in [
+        ("missing-tags", "DROP TABLE sencias_tags"),
+        (
+            "lost-constraints",
+            "ALTER TABLE sencias_memory RENAME TO old_memory;
+             CREATE TABLE sencias_memory AS SELECT * FROM old_memory;
+             DROP TABLE old_memory;
+             CREATE INDEX sencias_memory_order ON sencias_memory(updated_at DESC, id);",
+        ),
+    ] {
+        let incomplete = home.path().join(case);
+        read_json(&populated, &["backup", incomplete.to_str().unwrap()]);
+        Connection::open(&incomplete)
+            .unwrap()
+            .execute_batch(damage)
+            .unwrap();
+        let before = fs::read(&incomplete).unwrap();
+        for out in [
+            invoke(&incomplete, &["doctor"]),
+            invoke(&incomplete, &["backup", fresh.to_str().unwrap()]),
+            invoke(&fresh, &["restore", incomplete.to_str().unwrap()]),
+        ] {
+            assert_eq!(out.status.code(), Some(1), "{case} {out:?}");
+            assert!(out.stdout.is_empty() && !out.stderr.is_empty());
+        }
+        assert!(!fresh.exists());
+        assert_eq!(fs::read(&incomplete).unwrap(), before);
+        assert_eq!(fs::read(&original).unwrap(), working);
     }
 }
 
@@ -107,6 +179,79 @@ fn read_json(path: &std::path::Path, args: &[&str]) -> Value {
     let out = invoke(path, &[args, &["--json"]].concat());
     assert!(out.status.success(), "{args:?} {out:?}");
     serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn snapshot_includes_committed_wal_and_restores_independently() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.db");
+    let backup = dir.path().join("snapshot.db");
+    let fresh = dir.path().join("fresh.db");
+    let store = read_json(&source, &["init"]);
+    let writer = Connection::open(&source).unwrap();
+    let mode: String = writer
+        .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(mode, "wal");
+    let identity = read_json(&source, &["identity", "add", "agent", "Amber"]);
+    let record = r#"{"type":"decision","text":"Use cedar","protected":true,
+        "source":{"kind":"note","ref":"design-1"},"tags":["orchard"]}"#;
+    let added = read_json(&source, &["memory", "add", record]);
+    let id = added["record"]["id"].as_str().unwrap();
+    writer
+        .execute_batch("BEGIN IMMEDIATE; DELETE FROM sencias_identity")
+        .unwrap();
+    let live = invoke(&fresh, &["restore", source.to_str().unwrap()]);
+    assert!(!live.status.success() && !fresh.exists());
+    let saved = read_json(&source, &["backup", backup.to_str().unwrap()]);
+    assert_eq!(saved["store_id"], store["store_id"]);
+    writer.execute_batch("COMMIT").unwrap();
+    drop(writer);
+    let restored = read_json(&fresh, &["restore", backup.to_str().unwrap()]);
+    assert_eq!(restored["store_id"], store["store_id"]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for path in [&backup, &fresh] {
+            assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o077, 0);
+        }
+    }
+    let list = read_json(&fresh, &["identity", "list"]);
+    assert_eq!(list["statements"], identity["statements"]);
+    for query in ["cedar", "orchard"] {
+        let hits = read_json(&fresh, &["memory", "search", query]);
+        assert_eq!(hits["records"][0], added["record"]);
+    }
+    assert!(!invoke(&fresh, &["memory", "remove", id]).status.success());
+}
+
+#[test]
+fn publication_requires_a_fresh_explicit_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.db");
+    let target = dir.path().join("target.db");
+    let input = source.to_str().unwrap();
+    let output = target.to_str().unwrap();
+    read_json(&source, &["init"]);
+    let before = fs::read(&source).unwrap();
+    let omitted = Command::new(env!("CARGO_BIN_EXE_sencias"))
+        .env("HOME", dir.path())
+        .env("USERPROFILE", dir.path())
+        .args(["restore", input])
+        .output()
+        .unwrap();
+    assert!(!omitted.status.success());
+    assert!(!dir.path().join(".sencias").exists());
+    for suffix in ["-wal", "-shm", "-journal", ""] {
+        let occupied = dir.path().join(format!("target.db{suffix}"));
+        fs::write(&occupied, b"keep").unwrap();
+        assert!(!invoke(&source, &["backup", output]).status.success());
+        assert!(!invoke(&target, &["restore", input]).status.success());
+        assert_eq!(fs::read(&occupied).unwrap(), b"keep");
+        fs::remove_file(occupied).unwrap();
+        assert!(!target.exists());
+    }
+    assert_eq!(fs::read(&source).unwrap(), before);
 }
 
 #[test]
