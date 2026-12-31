@@ -24,7 +24,7 @@ until you have a known-good revision.
 Use a clean checkout of the reviewed commit. Compare the full HEAD ID with the
 intended revision before starting. Use native Rust (1.94 or newer), a C
 compiler for bundled SQLite, cached dependencies for the locked build, Git,
-Bash, tar with gzip, and either sha256sum or shasum. From the repository root
+Bash, Python 3.9+ (standard library), tar with gzip, and either sha256sum or shasum. From the repository root
 the intended invocation is
 
 ```sh
@@ -43,6 +43,11 @@ Look under `target/preview/` for a new directory named
 matching tar.gz, .sha256 sidecar and VERIFY.txt. An existing directory blocks output.
 The archive includes the executable, LICENSE, README.md, the root documents
 linked from the README, the docs tree and PREVIEW.txt with revision and target.
+THIRD-PARTY.txt lists the native target's locked Cargo dependencies, including
+build tools, with their MIT or Zlib texts and applicable Unicode terms.
+Review changes to license expressions and filenames when updating dependencies.
+This inventory is not distribution clearance. Check bundled SQLite, toolchain
+components and any additional attribution requirements before distribution.
 The commit identifies the source. Compiler, SDK and system library versions
 can still vary.
 
