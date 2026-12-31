@@ -38,7 +38,7 @@ version=$("$bin" --version)
 [[ "$version" =~ ^sencias\ ([0-9A-Za-z.+-]+)$ ]] || exit 1
 name="sencias-${BASH_REMATCH[1]}-$target-$commit-unsigned-internal"
 mkdir "$work/$name"
-cp "$bin" LICENSE README.md ROADMAP.md CHANGELOG.md CONTRIBUTING.md GOVERNANCE.md SECURITY.md "$work/$name/"
+cp "$bin" LICENSE README.md ROADMAP.md CHANGELOG.md CONTRIBUTING.md GOVERNANCE.md SECURITY.md deny.toml "$work/$name/"
 cp -R docs "$work/$name/"
 cd "$work"
 printf 'Unsigned internal preview only. Do not distribute.\nCommit: %s\nTarget: %s\n' \
