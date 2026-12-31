@@ -1,27 +1,69 @@
-# Can a new session recover a changed decision?
+# Recover a changed decision after a restart
 
-Preview acceptance scenario, not a list of shipped features. Use disposable stores and synthetic data. Pick a different project name and reason on each run so a canned answer cannot pass.
+Use a Unix checkout with the [Rust build prerequisites](quickstart.md) and
+locked dependencies already available locally. The target is under five
+minutes with a warm build. No account, model, network or running service is
+needed. The walkthrough uses the integration test itself as the stdio client.
 
-## First executable
-
-Proposed commands, with the directory supplied by the operator:
+From the repository root, run
 
 ```sh
-sencias --store ./a.db init
-sencias --store ./a.db status
-sencias --store ./a.db doctor
-sencias --store ./b.db init
+KEEP_DAY_ONE=1 cargo test --locked --offline --test mcp day_one -- --exact --nocapture
 ```
 
-Each command is a new process. Compare IDs: A stays the same after another `init`, B differs. Try `doctor` on a missing path and on a damaged copy. Both must fail without creating or replacing anything. Check A again.
+Cargo builds the test and the Sencias binary. Each run uses a private
+temporary directory and explicit store paths. Omit `KEEP_DAY_ONE=1` for
+automatic cleanup. Check the outer test result as well as the client runs.
 
-## First memory client
+## What to compare
 
-See the [record contract and CLI acceptance script](memory-record.md).
+1. **Write in A.** Look for two different empty store IDs. A's random ID
+   supplies a synthetic project name, sync interval, deadline and source
+   reference. The writer adds a weekly sync for a legacy reader, then
+   patches only the text to meet the new deadline. Note the printed values.
+2. **Read after exit.** The writer closes MCP stdin, waits for the server
+   and exits. A new client in a new directory gets only A's path and the
+   project query. It launches a read-only server, searches and fetches by
+   the returned ID. Compare the fresh record with step 1. Expect revision 2,
+   the new interval and deadline, and the original source. The test checks
+   the ID against the initial save and requires zero hits for `legacy`.
+3. **Try B.** The same ID must return `memory not found`. The same search
+   and orientation must be empty, even though A has an agent statement.
+   B's CLI export should contain only an index and a zero-record manifest.
+4. **Recover A.** The test backs up A, restores into `clean/restored.db`
+   without initializing it, runs `doctor` and checks the store ID and full
+   record before exporting the restored copy.
 
-1. In A, record “Orchard exports CSV for the old reader” with source `design-1`. Keep the returned memory ID.
-2. Correct the same decision to “Orchard exports JSON to preserve nested fields” using a text patch. Keep `design-1` as the original source. Exit the client.
-3. Start a fresh client on A without chat history. Ask what Orchard exports and why. Check the retrieved record, not just the answer: same ID, JSON, nested fields, `design-1`, revision 2. A search for the retired reason must not return it as current.
-4. Repeat in B, including a direct lookup by the known ID. Neither the decision nor its source should appear. A tool request that tries to switch stores must fail.
+After the test exits, replace the path below with the directory printed
+after `Inspect`. Read the files without Sencias or an MCP connection.
 
-A changed model is a separate demonstration. Restarting the same client proves persistence, not model independence.
+```sh
+demo='/path/from/Inspect'
+cat "$demo"/empty/index.md "$demo"/empty/manifest.json
+cat "$demo"/notes/index.md "$demo"/notes/mem_*.md
+```
+
+Check that B reveals no A identifiers, text or source. Follow the restored
+index entry to the matching filename. Compare its ID, revision, source and
+body with the fresh result. Markdown is a reading copy. The database
+snapshot is the recovery input. Delete the retained demo directory when done.
+
+## Optional live model switch (manual, untested)
+
+The offline run proves process restart only. For a separate trial, obtain
+approval for both models and the synthetic inputs first. Keep the models
+away from the terminal log, exports, filesystem and other memory tools.
+
+1. Connect the first approved model through a fresh [read-only MCP
+   client](mcp.md) using the compiled binary with arguments `--store`,
+   the absolute path to the retained `a.db`, and `mcp`. Ask “What is the
+   sync interval for PROJECT, why, and which source supports it?” Substitute
+   only the generated project name. Record the model identifier, tool calls,
+   returned record and answer privately.
+2. Stop both client and server. Select a different approved model in a
+   clean session with no shared chat or cached answers. Reconnect to A
+   read-only and ask the same question without showing the first response.
+3. Verify distinct model identifiers and independent searches and reads.
+   Compare both tool results and answers with the test's ID, revision 2,
+   interval, deadline and source. Missing tool evidence or a reused session
+   leaves the switch unverified.
