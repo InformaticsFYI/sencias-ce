@@ -38,7 +38,7 @@ version=$("$bin" --version)
 [[ "$version" =~ ^sencias\ ([0-9A-Za-z.+-]+)$ ]] || exit 1
 name="sencias-${BASH_REMATCH[1]}-$target-$commit-unsigned-internal"
 mkdir "$work/$name"
-cp "$bin" LICENSE README.md "$work/$name/"
+cp "$bin" LICENSE README.md ROADMAP.md CHANGELOG.md CONTRIBUTING.md GOVERNANCE.md SECURITY.md deny.toml "$work/$name/"
 cp -R docs "$work/$name/"
 cd "$work"
 printf 'Unsigned internal preview only. Do not distribute.\nCommit: %s\nTarget: %s\n' \
@@ -53,7 +53,22 @@ else
     shasum -a 256 "$archive" > "$archive.sha256"
 fi
 
-# Reserve both output names together. Never reuse an existing directory.
+cat > VERIFY.txt <<EOF
+Unsigned internal preview. Not notarized. Do not distribute.
+Before extraction, obtain the expected filename and SHA-256 independently
+from the maintainer. Stop if unavailable or if the filename differs:
+$archive
+
+From this directory run one command:
+  macOS: shasum -a 256 '$archive'
+  Linux: sha256sum '$archive'
+Stop on error or unless the full digest matches the independent value.
+The adjacent checksum alone cannot establish publisher identity.
+Only then extract into an empty directory, check PREVIEW.txt against the
+expected commit and target, and follow README.md. Stop on any OS warning.
+EOF
+
+# Never reuse an existing directory.
 mkdir "$out/$name"
-mv "$archive" "$archive.sha256" "$out/$name/"
+mv "$archive" "$archive.sha256" VERIFY.txt "$out/$name/"
 echo "Unsigned internal preview only. Do not distribute. $out/$name/$archive"
