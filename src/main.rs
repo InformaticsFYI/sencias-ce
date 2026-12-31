@@ -1,5 +1,6 @@
 use clap::{Parser, Subcommand};
 use sencias::identity::{self, Change, Statement};
+use sencias::memory;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -28,8 +29,63 @@ enum Command {
     /// Manage stored identity statements
     #[command(subcommand)]
     Identity(Identity),
+    /// Save, correct and search local memory records
+    #[command(subcommand)]
+    Memory(Memory),
     /// Show bounded identity context for a new session
     Orient,
+}
+
+#[derive(Subcommand)]
+enum Memory {
+    /// Save a new record with type, text and source
+    Add { json_record: String },
+    /// Read a current record
+    Get { id: String },
+    /// List current records, most recently updated first
+    List {
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Match a whole tag or all literal text tokens
+    Search {
+        query: String,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Replace text and/or tags with a JSON object
+    Update { id: String, patch: String },
+    /// Delete an unprotected record
+    Remove { id: String },
+}
+
+fn show_memory(path: &Path, action: Memory, json: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use memory::Change;
+    let (command, (store, mut result)) = match action {
+        Memory::Add { json_record } => (
+            "memory add",
+            memory::write(path, Change::Add(&json_record))?,
+        ),
+        Memory::Get { id } => ("memory get", memory::get(path, &id)?),
+        Memory::List { limit } => ("memory list", memory::list(path, None, limit)?),
+        Memory::Search { query, limit } => {
+            ("memory search", memory::list(path, Some(&query), limit)?)
+        }
+        Memory::Update { id, patch } => (
+            "memory update",
+            memory::write(path, Change::Update(&id, &patch))?,
+        ),
+        Memory::Remove { id } => ("memory remove", memory::write(path, Change::Remove(&id))?),
+    };
+    result["command"] = command.into();
+    result["store_id"] = store.id.into();
+    result["ok"] = true.into();
+    if json {
+        println!("{result}");
+    } else {
+        println!("{result:#}");
+    }
+    Ok(())
 }
 
 #[derive(Subcommand)]
@@ -123,12 +179,24 @@ fn show_identity(
 }
 
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
+    // Global options can occur at different subcommand levels. Reject a second
+    // selector even when clap would let the inner value override the outer one.
+    if std::env::args_os()
+        .skip(1)
+        .take_while(|arg| arg != "--")
+        .filter(|arg| arg == "--store" || arg.as_encoded_bytes().starts_with(b"--store="))
+        .nth(1)
+        .is_some()
+    {
+        return Err("select only one --store".into());
+    }
     let path = sencias::store_path(cli.store)?;
     let (command, result) = match cli.command {
         Command::Init => ("init", sencias::init(&path)),
         Command::Status => ("status", sencias::status(&path)),
         Command::Doctor => ("doctor", sencias::doctor(&path)),
         Command::Identity(action) => return show_identity(&path, Some(action), cli.json),
+        Command::Memory(action) => return show_memory(&path, action, cli.json),
         Command::Orient => return show_identity(&path, None, cli.json),
     };
     let path = path.display().to_string();
@@ -149,7 +217,14 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) if err.use_stderr() && std::env::args_os().any(|arg| arg == "--json") => {
+            eprintln!("{}", json!({"ok": false, "error": err.to_string()}));
+            return ExitCode::from(2);
+        }
+        Err(err) => err.exit(),
+    };
     let json = cli.json;
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
