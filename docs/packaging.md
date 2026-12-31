@@ -40,15 +40,17 @@ smoke check needs a store.
 
 Look under `target/preview/` for a new directory named
 `sencias-<version>-<target>-<full-commit>-unsigned-internal`. It contains a
-matching tar.gz and .sha256 sidecar. An existing directory blocks output.
-The archive contains one directory with the executable, LICENSE, README.md,
-the committed docs tree and PREVIEW.txt with the revision and target.
+matching tar.gz, .sha256 sidecar and VERIFY.txt. An existing directory blocks output.
+The archive includes the executable, LICENSE, README.md, the root documents
+linked from the README, the docs tree and PREVIEW.txt with revision and target.
 The commit identifies the source. Compiler, SDK and system library versions
 can still vary.
 
 ## Check an internal build
 
-From the output directory, run `shasum -a 256 -c ./*.sha256` on macOS or
+Before extraction, follow VERIFY.txt beside the archive. Require the filename
+and full SHA-256 to match values obtained independently from the maintainer.
+For an additional corruption check, run `shasum -a 256 -c ./*.sha256` on macOS or
 `sha256sum -c ./*.sha256` on Linux. Require success before extracting into
 an empty directory. Check the recorded commit and target, then run the
 extracted executable with `--version` and `--help` on the intended host.
